@@ -1,9 +1,14 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace ApiApp.Models;
 
 public class Book
 {
+    [Required]
     public int Id { get; set; }
+    [Length(2, 25)]
     public string? Title { get; set; }
+    [Range(1, 100)]
     public decimal Price { get; set; }
 
     // Seed data

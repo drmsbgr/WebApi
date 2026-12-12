@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using ApiApp.Models;
 using ApiApp.Models.Errors;
 using Microsoft.AspNetCore.Diagnostics;
@@ -23,6 +24,18 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("All", builder =>
+    {
+        builder.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+    });
+    options.AddPolicy("Private", builder =>
+    {
+        builder.WithOrigins("https://www.samsun.edu.tr", "https://localhost:3000").AllowAnyMethod().AllowAnyHeader();
+    });
+});
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -44,6 +57,7 @@ app.UseExceptionHandler(appError =>
                 NotFoundException => StatusCodes.Status404NotFound,
                 ArgumentOutOfRangeException => StatusCodes.Status400BadRequest,
                 ArgumentException => StatusCodes.Status400BadRequest,
+                ValidationException => StatusCodes.Status422UnprocessableEntity,
                 _ => StatusCodes.Status500InternalServerError
             };
 
@@ -59,6 +73,7 @@ app.UseExceptionHandler(appError =>
     });
 });
 
+app.UseCors("All");
 app.UseHttpsRedirection();
 
 app.MapGet("/api/error", () =>
@@ -100,11 +115,19 @@ app.MapGet("/api/books/{id:int}", (int id) =>
 
 app.MapPost("/api/books", (Book newBook) =>
 {
+    var validationResults = new List<ValidationResult>();
+    var context = new ValidationContext(newBook);
+    var isValid = Validator.TryValidateObject(newBook, context, validationResults, true);
+
+    if (!isValid)
+        return Results.UnprocessableEntity(validationResults);//422
+
     newBook.Id = Book.List.Max(b => b.Id) + 1;    // otomatik
     Book.List.Add(newBook);
     return Results.Created($"/api/books/{newBook.Id}", newBook);
 })
 .Produces<Book>()
+.Produces(StatusCodes.Status422UnprocessableEntity)
 .WithTags("CRUD");
 
 app.MapPut("/api/books/{id:int}", (int id, Book updateBook) =>
@@ -112,17 +135,30 @@ app.MapPut("/api/books/{id:int}", (int id, Book updateBook) =>
     if (!(id >= 1 && id <= 1000))
         throw new ArgumentOutOfRangeException(nameof(id));
 
+    var validationResults = new List<ValidationResult>();
+    var context = new ValidationContext(updateBook);
+    var isValid = Validator.TryValidateObject(updateBook, context, validationResults, true);
+
+    if (!isValid)
+    {
+        var errors = string.Empty;
+        validationResults.ForEach(r => errors += $"{r.ErrorMessage}\n");
+        throw new ValidationException(errors);
+    }
+
     var book = Book
                 .List
                 .FirstOrDefault(b => b.Id.Equals(id)) ?? throw new BookNotFoundException(id);
     book.Title = updateBook.Title;
     book.Price = updateBook.Price;
 
+
     return Results.Ok(book);    // 200 
 })
 .Produces<Book>(StatusCodes.Status200OK)
 .Produces<ErrorModel>(StatusCodes.Status404NotFound)
 .Produces<ErrorModel>(StatusCodes.Status400BadRequest)
+.Produces<ErrorModel>(StatusCodes.Status422UnprocessableEntity)
 .WithTags("CRUD");
 
 app.MapDelete("/api/books/{id:int}", (int id) =>
